@@ -29,6 +29,8 @@ function initResultSections(expectedPlots) {
     const bar = tabs[0].parentElement;
     const scroller = bar.closest('[data-testid="stMain"]') || document.scrollingElement;
     const before = bar.getBoundingClientRect().top;
+    // Never let the page get shorter: a shorter section would clamp the scroll position upward.
+    root.style.minHeight = `${Math.max(root.offsetHeight, parseFloat(root.style.minHeight) || 0)}px`;
     window.__fowResultSection = index;
     root.setAttribute("data-fow-init", "true");
     tabs.forEach((tab, number) => {
