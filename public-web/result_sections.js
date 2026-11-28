@@ -24,6 +24,11 @@ function initResultSections(expectedPlots) {
     const found = parts();
     if (!found) return;
     const {root, tabs, targets} = found;
+    // Keep the tab bar where it is on screen: sections differ in height, and the browser would
+    // otherwise shift or clamp the page when one replaces another.
+    const bar = tabs[0].parentElement;
+    const scroller = bar.closest('[data-testid="stMain"]') || document.scrollingElement;
+    const before = bar.getBoundingClientRect().top;
     window.__fowResultSection = index;
     root.setAttribute("data-fow-init", "true");
     tabs.forEach((tab, number) => {
@@ -38,8 +43,13 @@ function initResultSections(expectedPlots) {
       if (active) target.removeAttribute("data-fow-hidden");
       else target.setAttribute("data-fow-hidden", "true");
     });
-    if (focus) tabs[index].focus();
-    tabs[index].scrollIntoView({block: "nearest", inline: "nearest"});
+    if (focus) tabs[index].focus({preventScroll: true});
+    // Scroll only the tab bar sideways (never the page) so the chosen tab is visible.
+    const tabBox = tabs[index].getBoundingClientRect(), barBox = bar.getBoundingClientRect();
+    if (tabBox.left < barBox.left) bar.scrollLeft -= barBox.left - tabBox.left;
+    else if (tabBox.right > barBox.right) bar.scrollLeft += tabBox.right - barBox.right;
+    const shift = bar.getBoundingClientRect().top - before;
+    if (shift) scroller.scrollTop += shift;
   }
 
   if (window.__fowResultSectionsInstalled !== true) {
