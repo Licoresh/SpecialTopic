@@ -130,7 +130,7 @@ def test_public_results_refresh_all_sections_when_release_changes(monkeypatch):
     app.run(timeout=30)
     assert not app.exception and not app.error
     assert analyze.call_count == 1
-    assert len(app.tabs) == 6
+    assert sum(item.proto.body.count('data-fow-section-tab=') for item in app.get('html')) == 6
     assert app.session_state["public_result"]["analysisRevision"] == public_engine.automatic_analysis_revision()
     assert app.session_state["public_stage"] == "results"
     st.cache_resource.clear()

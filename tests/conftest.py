@@ -10,6 +10,14 @@ def keep_tests_off_real_supabase(monkeypatch):
     from src import supabase_store
     monkeypatch.setattr(supabase_store, "configured", lambda: False)
 
+@pytest.fixture(autouse=True)
+def keep_public_evidence_patch_out_of_other_tests():
+    """The public app swaps in eager evidence panels for its own process; undo that per test."""
+    from src import ui
+    original = ui._chart_evidence_panel
+    yield
+    ui._chart_evidence_panel = original
+
 def prepared(rows, kind, suffix="synthetic"):
     raw = pd.DataFrame(rows).fillna("")
     mapped = map_columns(raw, {c:c for c in raw}, kind, suffix)

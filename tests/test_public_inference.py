@@ -1,0 +1,57 @@
+"""The public app's concurrent encoder must reproduce the shared sequential encoder exactly."""
+from pathlib import Path
+import sys
+
+import numpy as np
+import pytest
+
+from src import quantized_classifier as shared
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "public-web"))
+import public_inference  # noqa: E402
+
+# Synthetic phrases only; mixed lengths so several 16-phrase batches differ in padding.
+PHRASES = [
+    "data analysis", "python", "sql", "communication skills", "customer service representative",
+    "machine learning model evaluation", "microsoft excel", "team leadership", "c++", ".net",
+    "business intelligence dashboards", "project management", "inventory control", "welding",
+    "bachelor degree in information technology", "problem solving", "teamwork",
+] * 4 + [f"synthetic skill phrase number {number} for batching" for number in range(40)]
+
+
+def encoders_available():
+    manifest = shared.json.loads((shared.BUNDLE / "manifest.json").read_text())
+    return all((shared.Path.home() / ".cache/future_of_work" / (spec["sha256"] + ".onnx")).is_file()
+               for spec in manifest["encoders"].values())
+
+
+needs_encoders = pytest.mark.skipif(not encoders_available(), reason="INT8 encoder files are not cached locally")
+
+
+@needs_encoders
+def test_concurrent_vectors_equal_sequential_vectors():
+    assert np.array_equal(shared.encode_phrases(PHRASES), public_inference.encode_phrases(PHRASES))
+
+
+@needs_encoders
+def test_wrapper_predicts_like_the_released_model_and_keeps_its_identity():
+    model = shared.load_final_model()
+    fast = public_inference.wrap(model)
+    assert isinstance(fast, public_inference.PublicClassifier)
+    assert list(fast.predict(PHRASES)) == list(model.predict(PHRASES))
+    for attribute in ("version", "name", "classes_", "research_model_name_", "release_status"):
+        assert np.array_equal(getattr(fast, attribute), getattr(model, attribute))
+    assert not hasattr(fast, "predict_proba")
+
+
+def test_other_classifiers_are_not_wrapped():
+    sentinel = object()
+    assert public_inference.wrap(sentinel) is sentinel
+
+
+def test_cpu_budget_respects_container_quota(monkeypatch):
+    monkeypatch.setattr(public_inference.os, "process_cpu_count", lambda: 32, raising=False)
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: "200000 100000"
+                        if self.as_posix() == "/sys/fs/cgroup/cpu.max" else real(self, *a, **k))
+    assert public_inference.cpu_budget() == 2

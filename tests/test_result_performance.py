@@ -33,7 +33,7 @@ def test_public_processing_finishes_and_keeps_unchanged_results(monkeypatch, pub
     assert result['summary']['ads'] == 2
     assert result['model']['version'] == public_engine._model().version
     assert result['analysisRevision'] == public_engine.automatic_analysis_revision(public_engine._model())
-    assert len(app.tabs) == 6
+    assert sum(item.proto.body.count('data-fow-section-tab=') for item in app.get('html')) == 6
     app.run(timeout=60)
     assert not app.exception and not app.error
     assert analyze.call_count == 1

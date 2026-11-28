@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 from time import monotonic
 
 # Prefer this repository's shared modules even when the host pre-populates
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 source_root = str(ROOT)
 sys.path[:] = [source_root, *(entry for entry in sys.path
                               if os.path.abspath(entry or os.getcwd()) != source_root)]
+
+sys.path.insert(1, str(Path(__file__).resolve().parent))
 
 import pandas as pd
 import streamlit as st
@@ -38,11 +41,15 @@ from src.job_profile import selected_timeline
 from src.loaders import load_data
 from src.public_engine import (MAX_HOSTED_UPLOAD_BYTES, ClassifierUnavailable, analyze_upload,
                                automatic_analysis_revision, health, load_semantic_public_model)
-from src.ui import (analysis_workflow, chart, collect_result_plots, featured_result_chart, featured_visual_chart, job_market_metrics,
+from src.ui import (analysis_workflow, chart, collect_result_plots, display, featured_result_chart, featured_visual_chart, job_market_metrics,
                     alignment_status_insight, chart_download_target, chart_evidence_target, ordered_result_table, result_chart_options, result_count_chart,
                     result_heatmap, result_insight, result_single_metric)
 from src.visualization import education_bar, job_title_trend
 from src.timeline_table import timeline_table
+import public_evidence
+import public_inference
+
+public_evidence.install()
 
 @st.cache_resource
 def _recent_upload_component():
@@ -69,7 +76,22 @@ ENGINE = None
 
 @st.cache_resource(show_spinner=False)
 def _semantic_model():
-    return load_semantic_public_model()
+    return public_inference.wrap(load_semantic_public_model())
+
+
+@st.cache_resource(show_spinner=False)
+def _warm_up():
+    """Load the encoders and NLP pipeline while the visitor is still choosing a file."""
+    def load():
+        try:
+            from src.preprocessing import get_nlp
+            public_inference.prepare_runtime()
+            get_nlp()
+        except Exception:
+            pass  # The analysis step reports a real problem with the classifier.
+    thread = threading.Thread(target=load, name="fow-warm-up", daemon=True)
+    thread.start()
+    return thread
 
 
 def _analysis_model():
@@ -186,26 +208,19 @@ def _style():
     .public-processing-percent{color:#4d1020;font-size:.83rem;font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
     .public-processing-continue{min-height:44px;padding:0 .9rem;border:0;border-radius:8px;background:#78182b;color:white}
     .public-processing-privacy{margin:1.3rem 0 0;color:#62585d;font-size:.76rem}
-    /* Preload every chart, then skip rendering inactive section contents. */
-    .st-key-public-results-tabs [data-testid="stTabs"]{position:relative}
-    .st-key-public-results-tabs [data-testid="stTabPanel"][data-inert="true"]{display:block!important;position:absolute;inset:0 0 auto;height:0;overflow:hidden;visibility:hidden}
-    .stApp:not(:has(.st-key-public-processing-overlay:not([hidden]))) .st-key-public-results-tabs [data-testid="stTabPanel"][data-inert="true"]{content-visibility:hidden}
+    /* Sections are switched in the browser (see result_sections.js). Inactive ones stay laid out at
+       full width, so charts draw correctly and revealing a section needs no new layout pass. */
+    .st-key-public-results-tabs{position:relative;gap:0}
+    .st-key-public-results-tabs:not([data-fow-init]) [class*="st-key-public-section-"]:not(.st-key-public-section-0),
+    .st-key-public-results-tabs [data-fow-hidden="true"]{position:absolute;inset:0 0 auto;height:0;overflow:hidden;visibility:hidden}
     .stApp [data-stale="true"]{opacity:1!important;filter:none!important;transition:none!important}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tablist"]{display:flex!important;align-items:stretch;width:100%;flex-wrap:nowrap!important;gap:.25rem!important;overflow-x:auto;overflow-y:hidden;border:1px solid #e5d7d5;border-radius:10px;background:#fcf9f7;padding:.25rem;scrollbar-width:thin;scrollbar-color:#d5c4c2 transparent}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]{box-sizing:border-box;display:flex;flex:1 0 188px;align-items:center;justify-content:center;gap:.45rem;min-width:188px!important;max-width:none;min-height:44px;margin:0;padding:.45rem .55rem;border:0!important;border-radius:7px;background:transparent;color:#24303d;white-space:nowrap;font-size:.78rem;line-height:1.2;text-align:center}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]>div{display:flex;align-items:center;justify-content:center;white-space:nowrap}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]::before{display:inline-flex;flex:0 0 21px;align-items:center;justify-content:center;width:21px;height:21px;font:21px/1 "Material Symbols Rounded";font-feature-settings:"liga";font-variation-settings:"FILL" 0,"wght" 500,"GRAD" 0,"opsz" 20}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:nth-of-type(1)::before{content:"work"}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:nth-of-type(2)::before{content:"location_on"}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:nth-of-type(3)::before{content:"school"}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:nth-of-type(4)::before{content:"layers"}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:nth-of-type(5)::before{content:"fact_check"}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:nth-of-type(6)::before{content:"monitoring"}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:hover{background:#f4e6e8;color:#641127}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"][aria-selected="true"]{background:#78182b!important;color:#fff!important;border-radius:7px}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"][aria-selected="true"]:hover{background:#641127!important;color:#fff!important}
-    .st-key-public-results-tabs [data-testid="stTabs"] [data-baseweb="tab-highlight"]{display:none!important}
-    .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]:focus-visible{outline:2px solid #d6a33d;outline-offset:-2px}
+    .public-section-tabs{display:flex;align-items:stretch;width:100%;flex-wrap:nowrap;gap:.25rem;margin-bottom:1rem;overflow-x:auto;overflow-y:hidden;border:1px solid #e5d7d5;border-radius:10px;background:#fcf9f7;padding:.25rem;scrollbar-width:thin;scrollbar-color:#d5c4c2 transparent}
+    .public-section-tabs [role="tab"]{box-sizing:border-box;display:flex;flex:1 0 188px;align-items:center;justify-content:center;gap:.45rem;min-width:188px;min-height:44px;margin:0;padding:.45rem .55rem;border:0;border-radius:7px;background:transparent;color:#24303d;cursor:pointer;white-space:nowrap;font:inherit;font-size:.78rem;font-weight:600;line-height:1.2;text-align:center}
+    .public-section-tabs [role="tab"] .material-symbols-rounded{flex:0 0 21px;width:21px;height:21px;font-size:21px;line-height:1;font-variation-settings:"FILL" 0,"wght" 500,"GRAD" 0,"opsz" 20}
+    .public-section-tabs [role="tab"]:hover{background:#f4e6e8;color:#641127}
+    .public-section-tabs [role="tab"][aria-selected="true"]{background:#78182b;color:#fff}
+    .public-section-tabs [role="tab"][aria-selected="true"]:hover{background:#641127;color:#fff}
+    .public-section-tabs [role="tab"]:focus-visible{outline:2px solid #d6a33d;outline-offset:-2px}
     .st-key-public-results-heading{align-items:center;justify-content:space-between;gap:1rem;margin:.35rem 0 .5rem;padding-top:.6rem;border-top:1px solid #e5e3e0}
     .st-key-public-results-heading [data-testid="stDownloadButton"] button{min-height:44px;white-space:nowrap}
     [class*="st-key-result_chart_controls_public"]{margin:.1rem 0 .9rem;padding:.65rem .75rem;border:1px solid #e5d8d2;border-radius:12px;background:#fbf8f6}
@@ -214,7 +229,6 @@ def _style():
     [class*="st-key-result_chart_controls_public"] [data-testid="stCaptionContainer"]{padding-top:.2rem;color:#647184;font-size:.7rem}
     [class*="st-key-result_single_"] [data-testid="stMetricValue"],.st-key-public_education_single [data-testid="stMetricValue"]{color:#86142D!important}
     .st-key-public-footer{margin-top:3rem;padding-top:1rem;border-top:1px solid #e5e3e0;color:#647184;font-size:.75rem}
-    .stApp:has(.st-key-public-processing-overlay:not([hidden])){overflow:hidden}
     @media(max-width:720px){
         [data-testid="stToolbar"]{display:none!important}
         .stMainBlockContainer{--public-page-pad:.9rem;padding-inline:var(--public-page-pad);border-radius:14px}
@@ -277,9 +291,8 @@ def _style():
         .fow-analysis-pipeline li+li:before{display:grid;place-items:center;content:"↓";position:absolute;z-index:1;top:-1.18rem;left:50%;width:24px;height:16px;transform:translateX(-50%);border-radius:999px;background:#fff;color:#78182b;font-size:1rem;line-height:1}
         .fow-analysis-pipeline strong{white-space:nowrap;overflow-wrap:normal}
         .fow-analysis-pipeline p{display:-webkit-box;min-height:2.4em;max-height:2.4em;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:.68rem;line-height:1.2}
-        .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]{flex:0 0 clamp(158px,55vw,188px);min-width:clamp(158px,55vw,188px)!important;font-size:.74rem}
-        .st-key-public-results-tabs [data-testid="stTabs"] [role="tablist"]{scroll-snap-type:x proximity;scroll-padding-inline:.25rem}
-        .st-key-public-results-tabs [data-testid="stTabs"] [role="tab"]{scroll-snap-align:start}
+        .public-section-tabs [role="tab"]{flex:0 0 clamp(158px,55vw,188px);min-width:clamp(158px,55vw,188px);font-size:.74rem;scroll-snap-align:start}
+        .public-section-tabs{scroll-snap-type:x proximity;scroll-padding-inline:.25rem}
         .st-key-public-results-heading [data-testid="stDownloadButton"]{width:100%}
         .st-key-public-results-heading [data-testid="stDownloadButton"] button{width:100%}
         [class*="st-key-public_result_chart_header_"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;gap:.35rem!important}
@@ -1008,24 +1021,27 @@ def _results(result):
             st.download_button("Export results", report_csv,
                                f"{Path(file_name).stem}-results.csv", "text/csv", key="public_results_csv",
                                type="primary", icon=":material/download:", on_click="ignore")
+    sections = (("Skills", "work", _skills), ("Roles and locations", "location_on", _roles),
+                ("Qualifications", "school", _qualifications), ("PSF-AAI demand", "layers", _psf),
+                ("Alignment evidence", "fact_check", _alignment), ("Unmapped / emerging", "monitoring", _unmapped))
+    tabs = "".join(
+        f'<button type="button" role="tab" id="public-section-tab-{index}" data-fow-section-tab="{index}" '
+        f'aria-selected="{"true" if index == 0 else "false"}" tabindex="{0 if index == 0 else -1}">'
+        f'<span class="material-symbols-rounded" aria-hidden="true">{icon}</span><span>{name}</span></button>'
+        for index, (name, icon, _) in enumerate(sections))
+    # Every section is rendered once; the browser then switches between them without a rerun.
     with st.container(key="public-results-tabs"):
-        tabs = st.tabs(["Skills", "Roles and locations", "Qualifications", "PSF-AAI demand", "Alignment evidence", "Unmapped / emerging"])
-        with tabs[0]: _skills(result)
-        with tabs[1]: _roles(result)
-        with tabs[2]: _qualifications(result)
-        with tabs[3]: _psf(result)
-        with tabs[4]: _alignment(result)
-        with tabs[5]: _unmapped(result)
+        st.html(f'<div class="public-section-tabs" role="tablist" aria-label="Result sections">{tabs}</div>')
+        for index, (_, _, render) in enumerate(sections):
+            with st.container(key=f"public-section-{index}"):
+                render(result)
 
 
-def _results_screen(result, *, preload=False):
-    if preload:
-        with collect_result_plots() as plots:
-            _results(result)
-        script = Path(__file__).with_name("result_chart_readiness.js").read_text(encoding="utf-8")
-        st.html(f"<script>({script})({len(plots)});</script>", unsafe_allow_javascript=True)
-    else:
+def _results_screen(result):
+    with collect_result_plots() as plots:
         _results(result)
+    script = Path(__file__).with_name("result_sections.js").read_text(encoding="utf-8")
+    st.html(f"<script>({script})({len(plots)});</script>", unsafe_allow_javascript=True)
     st.html('<footer class="st-key-public-footer">Future of Work · Philippine job advertisement analysis</footer>')
     _persist_recent_upload()
 
@@ -1062,12 +1078,11 @@ def _process_pending_upload(loading_slot):
 
     update(0, "Preparing your dataset analysis…", force=True)
     try:
-        from src.quantized_classifier import prepare_runtime
         update(.03, "Loading the final INT8 classifier. The first run downloads the encoders; later runs reuse them.", force=True)
-        prepare_runtime()
+        public_inference.prepare_runtime()
         result = analyze_upload(content, file_name, mapping, hosted=True, progress=update, model=_analysis_model())
         update(.95, "Drawing the charts in all six sections…", force=True)
-        _results_screen(result, preload=True)
+        _results_screen(result)
     except Exception as exc:
         st.session_state["public_error"] = str(exc)
         st.session_state["public_stage"] = "review"
@@ -1168,6 +1183,7 @@ def _review_mapping(preview):
 
 def main():
     _style()
+    _warm_up()
     _restore_recent_upload()
     result = st.session_state.get("public_result")
     try:
@@ -1182,6 +1198,9 @@ def main():
             st.info("The analysis reference has been updated. Use your recent upload to refresh the results.")
         result = None
     if result:
+        # Occupy the slot the processing run uses for its overlay, so the results screen sits at
+        # the same position in both runs and the browser keeps the charts it already drew.
+        st.empty()
         _results_screen(result)
         return
 
