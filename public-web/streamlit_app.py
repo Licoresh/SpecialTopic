@@ -1136,8 +1136,7 @@ def _process_pending_upload(loading_slot):
 
     update(0, "Preparing your dataset analysis…", force=True)
     try:
-        update(.03, "Loading the final INT8 classifier. The first run downloads the encoders; later runs reuse them.", force=True)
-        public_inference.prepare_runtime()
+        update(.03, "Preparing the classifier and checking for matching predictions…", force=True)
         result = analyze_upload(content, file_name, mapping, hosted=True, progress=update, model=_analysis_model())
         update(.95, "Drawing the charts in all six sections…", force=True)
         _save_snapshot(st.session_state.get("public_recent_upload"), result)

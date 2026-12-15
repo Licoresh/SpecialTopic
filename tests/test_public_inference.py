@@ -66,7 +66,7 @@ def test_upload_page_does_not_start_encoders(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     prepare = Mock()
-    monkeypatch.setattr(public_inference, "prepare_runtime", prepare)
+    monkeypatch.setattr(public_inference, "_encoder", prepare)
     entry = Path(public_inference.__file__).with_name("streamlit_app.py")
     app = AppTest.from_file(entry).run(timeout=30)
     assert not app.exception and not app.error and len(app.get("file_uploader")) == 1
@@ -85,3 +85,31 @@ def test_cpu_budget_respects_container_quota(monkeypatch):
     monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: "200000 100000"
                         if self.as_posix() == "/sys/fs/cgroup/cpu.max" else real(self, *a, **k))
     assert public_inference.cpu_budget() == 2
+
+
+def test_study_predictions_require_exact_batch_and_release(monkeypatch, tmp_path):
+    import json
+    from src.utils import digest
+
+    model = public_inference.wrap(shared.load_final_model())
+    assert len(model._study) == 170
+    assert sum(map(len, model._study.values())) == 43397
+    assert all(code.isdigit() and max(map(int, code)) < len(model.classes_) for code in model._study.values())
+    model._study = {digest(["sql", "python"]): "01"}
+    from unittest.mock import Mock
+    encode = Mock(side_effect=RuntimeError("encoder called"))
+    monkeypatch.setattr(public_inference, "encode_phrases", encode)
+    assert list(model.predict(["sql", "python"])) == list(model.classes_[:2])
+    encode.assert_not_called()
+    with pytest.raises(RuntimeError, match="encoder called"):
+        model.predict(["python", "sql"])
+
+    path = tmp_path / "study.json"
+    path.write_bytes(b"damaged")
+    monkeypatch.setattr(public_inference, "STUDY_CACHE", path)
+    read = public_inference._study_batches.__wrapped__
+    assert not read()
+    raw = json.dumps({"manifest": "changed", "batches": {"key": "01"}}).encode()
+    path.write_bytes(raw)
+    monkeypatch.setattr(public_inference, "STUDY_SHA256", digest(raw))
+    assert not read()
