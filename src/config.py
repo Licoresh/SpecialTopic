@@ -1,8 +1,8 @@
 from pathlib import Path
 import os
 
-VERSION = "3.0.129"
-PUBLIC_VERSION = "3.0.142"
+VERSION = "3.0.130"
+PUBLIC_VERSION = "3.0.143"
 ROOT = Path(os.environ.get("FOW_HOME", Path(__file__).resolve().parents[1]))
 SEED = 42
 FIELDS = {
@@ -15,6 +15,6 @@ TEXT_FIELDS = {
 }
 DEFAULTS = {"aligned_threshold": .8, "partial_threshold": .6, "fuzzy_threshold": .9,
             "semantic_threshold": .8, "semantic_model": "", "stopwords": [],
-            "likert_min": 1, "likert_max": 5, "batch_size": 64, "max_candidates": 300, "emerging_min_jobs": 2}
+            "likert_min": 1, "likert_max": 5, "batch_size": 64, "max_candidates": 1000, "emerging_min_jobs": 2}
 LABELS = ["AI / Machine Learning", "Data / Analytics", "Technical / Digital", "Business / Domain",
           "Soft / Enabling", "Leadership / Management", "Education / Qualification", "IRRELEVANT"]

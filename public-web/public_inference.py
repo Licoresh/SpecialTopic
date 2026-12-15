@@ -127,7 +127,7 @@ def encode_phrases(phrases):
 
 # Verified outputs for complete, ordered study batches only. No visitor data is written.
 STUDY_CACHE = Path(__file__).with_name("study_predictions.json")
-STUDY_SHA256 = "fe3b946bab0a8162ab1c62b81d54e43b3682efcf5e68b2930b4c26300b32f360"
+STUDY_SHA256 = "1c73e8b4ce4d213a6e59174bfdc6742a2c959ba6a1384d14db13b4db968fe926"
 
 
 @lru_cache(maxsize=1)

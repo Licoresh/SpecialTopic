@@ -44,7 +44,7 @@ def extract_ngrams(doc, stopwords=(), max_n=3):
                 results.append((phrase, normalized, group[0].idx, group[-1].idx + len(group[-1])))
     return results
 
-def extract_candidate_phrases(texts, stopwords=(), batch_size=64, max_candidates=300, priority_phrases=(), progress=None):
+def extract_candidate_phrases(texts, stopwords=(), batch_size=64, max_candidates=1000, priority_phrases=(), progress=None):
     unique = list(dict.fromkeys(clean_text(t) for t in texts))
     priorities = {normalize_text(phrase) for phrase in priority_phrases}
     output = {}

@@ -92,8 +92,8 @@ def test_study_predictions_require_exact_batch_and_release(monkeypatch, tmp_path
     from src.utils import digest
 
     model = public_inference.wrap(shared.load_final_model())
-    assert len(model._study) == 170
-    assert sum(map(len, model._study.values())) == 43397
+    assert len(model._study) == 209
+    assert sum(map(len, model._study.values())) == 53428
     assert all(code.isdigit() and max(map(int, code)) < len(model.classes_) for code in model._study.values())
     model._study = {digest(["sql", "python"]): "01"}
     from unittest.mock import Mock
