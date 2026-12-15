@@ -30,7 +30,7 @@ MAX_WORKERS = 16
 
 def cpu_budget():
     """CPUs this process may really use: affinity first, then any container quota."""
-    count = os.process_cpu_count() or os.cpu_count() or 1
+    count = getattr(os, "process_cpu_count", os.cpu_count)() or os.cpu_count() or 1
     try:
         quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
         quota, period = (int(quota), int(period)) if quota != "max" else (-1, 1)
@@ -49,7 +49,7 @@ _LOAD_LOCK = threading.Lock()
 
 
 def _encoder(name):
-    # The background warm-up and an analysis may ask at once; load each 570 MB model only once.
+    # Concurrent uploads must share one session per encoder.
     with _LOAD_LOCK:
         return _load_encoder(name)
 

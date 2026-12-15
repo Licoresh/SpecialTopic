@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import threading
 from time import monotonic
 
 # Prefer this repository's shared modules even when the host pre-populates
@@ -80,21 +79,6 @@ ENGINE = None
 @st.cache_resource(show_spinner=False)
 def _semantic_model():
     return public_inference.wrap(load_semantic_public_model())
-
-
-@st.cache_resource(show_spinner=False)
-def _warm_up():
-    """Load the encoders and NLP pipeline while the visitor is still choosing a file."""
-    def load():
-        try:
-            from src.preprocessing import get_nlp
-            public_inference.prepare_runtime()
-            get_nlp()
-        except Exception:
-            pass  # The analysis step reports a real problem with the classifier.
-    thread = threading.Thread(target=load, name="fow-warm-up", daemon=True)
-    thread.start()
-    return thread
 
 
 def _analysis_model():
@@ -1267,7 +1251,7 @@ def _review_mapping(preview):
 
 def main():
     _style()
-    _warm_up()
+    # Only a new analysis needs the ONNX sessions, including after a cold start.
     _restore_recent_upload()
     result = st.session_state.get("public_result")
     try:

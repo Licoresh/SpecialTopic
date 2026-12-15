@@ -1,8 +1,8 @@
 from pathlib import Path
 import os
 
-VERSION = "3.0.126"
-PUBLIC_VERSION = "3.0.139"
+VERSION = "3.0.127"
+PUBLIC_VERSION = "3.0.140"
 ROOT = Path(os.environ.get("FOW_HOME", Path(__file__).resolve().parents[1]))
 SEED = 42
 FIELDS = {

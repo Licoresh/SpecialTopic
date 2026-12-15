@@ -49,6 +49,24 @@ def test_other_classifiers_are_not_wrapped():
     assert public_inference.wrap(sentinel) is sentinel
 
 
+def test_upload_page_does_not_start_encoders(monkeypatch):
+    from unittest.mock import Mock
+    from streamlit.testing.v1 import AppTest
+
+    prepare = Mock()
+    monkeypatch.setattr(public_inference, "prepare_runtime", prepare)
+    entry = Path(public_inference.__file__).with_name("streamlit_app.py")
+    app = AppTest.from_file(entry).run(timeout=30)
+    assert not app.exception and not app.error and len(app.get("file_uploader")) == 1
+    prepare.assert_not_called()
+
+
+def test_cpu_budget_without_process_cpu_count(monkeypatch):
+    monkeypatch.delattr(public_inference.os, "process_cpu_count", raising=False)
+    monkeypatch.setattr(public_inference.os, "cpu_count", lambda: 2)
+    assert 1 <= public_inference.cpu_budget() <= 2
+
+
 def test_cpu_budget_respects_container_quota(monkeypatch):
     monkeypatch.setattr(public_inference.os, "process_cpu_count", lambda: 32, raising=False)
     real = Path.read_text
