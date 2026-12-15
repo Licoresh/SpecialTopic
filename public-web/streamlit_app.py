@@ -1101,7 +1101,6 @@ def _results(result):
             st.download_button("Export results", report_csv,
                                f"{Path(file_name).stem}-results.csv", "text/csv", key="public_results_csv",
                                type="primary", icon=":material/download:", on_click="ignore")
-    st.caption("Click a bar, point or heatmap cell to highlight it. Click it again or press Esc to clear.")
     sections = (("Skills", "work", _skills), ("Roles and locations", "location_on", _roles),
                 ("Qualifications", "school", _qualifications), ("PSF-AAI demand", "layers", _psf),
                 ("Alignment evidence", "fact_check", _alignment), ("Unmapped / emerging", "monitoring", _unmapped))
