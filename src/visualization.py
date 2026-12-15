@@ -266,7 +266,7 @@ def heatmap(matrix, title, *, count_label="Count", share_matrix=None, row_denomi
     else:
         maximum = matrix.to_numpy().max()
         fig.update_coloraxes(cmin=0, cmax=max(1, maximum), colorbar=count_axis(maximum))
-    x_ticktext = (["<br>".join(escape(part) for part in wrap(str(value), 18)) for value in x_categories]
+    x_ticktext = (["<br>".join(escape(part) for part in wrap(str(value), 11)) for value in x_categories]
                   if transpose else [_hover_text(value) for value in x_categories])
     y_ticktext = [_hover_text(value) for value in y_categories]
     fig.update_xaxes(type="category", tickmode="array", tickvals=list(x_categories),

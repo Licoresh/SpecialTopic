@@ -29,8 +29,8 @@ function initResultSections(expectedPlots) {
     const bar = tabs[0].parentElement;
     const scroller = bar.closest('[data-testid="stMain"]') || document.scrollingElement;
     const before = bar.getBoundingClientRect().top;
-    // Never let the page get shorter: a shorter section would clamp the scroll position upward.
-    root.style.minHeight = `${Math.max(root.offsetHeight, parseFloat(root.style.minHeight) || 0)}px`;
+    // Let shorter panels shrink. The browser clamps scrollTop at the new page end.
+    root.style.removeProperty("min-height");
     window.__fowResultSection = index;
     root.setAttribute("data-fow-init", "true");
     tabs.forEach((tab, number) => {

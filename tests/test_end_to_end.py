@@ -191,6 +191,9 @@ def test_public_results_render_family_and_psf_heatmaps():
 
     app.run(timeout=30)
     assert heatmap_axes() == {"Occupational family", "Reference role"}
+    insight = next(item.proto.body for item in app.get("html") if "Top matches by share" in item.proto.body)
+    assert "automated competency match" in insight and "% of " in insight
+    assert "Counts show ads with automated candidate links." not in insight
     roles = app.selectbox(key="public_psf_role").options
     assert {"Machine Learning Engineer", "Business Analytics Manager", "Chief Technology Officer", "AI Engineer"} <= set(roles)
     reference = next(table.value for table in app.dataframe if "Framework roles" in table.value)

@@ -535,7 +535,8 @@ def _heatmap(matrix, title, summary, rows, key, *, count_label="Job advertisemen
             render()
     else:
         featured_visual_chart(render, summary, rows, key=key, insight_title="Heatmap Insight",
-                              list_title="Top Skill × Group", render_controls=render_controls, embedded=False)
+                              list_title="Top matches by share" if group_label == "reference role" else "Top Skill × Group",
+                              render_controls=render_controls, embedded=False)
 
 
 @st.fragment
@@ -882,6 +883,26 @@ def _psf_competencies(result, charts, summary, order, limit):
          extra_controls=psf_role_control)
 
 
+def _role_heatmap_insight(matrix, shares, denominators):
+    pairs = [(float(shares.at[role, skill]), int(matrix.at[role, skill]), role, skill)
+             for role in matrix.index for skill in matrix.columns
+             if denominators[role] > 0 and matrix.at[role, skill] > 0]
+    if not pairs:
+        return "No role shares are available for this selection.", []
+    pairs.sort(key=lambda pair: (-pair[0], -pair[1], pair[2], pair[3]))
+    share, count, role, skill = pairs[0]
+    ties = sum(pair[0] == share for pair in pairs)
+    if ties > 1:
+        summary = f"{ties:,} role–competency pairs share the highest displayed percentage ({share:.1f}%)."
+    else:
+        summary = (f"Among ads linked to {role}, {count:,} of {denominators[role]:,} also link to {skill} "
+                   f"({share:.1f}%), the highest share shown.")
+    summary += " Color shows the share of each role’s ads with an automated competency match."
+    rows = [(f"{skill} · {role} ({share:.1f}% of {denominators[role]:,})", count)
+            for share, count, role, skill in pairs[:3]]
+    return summary, rows
+
+
 @st.fragment
 def _psf_heatmap(charts, limit):
     cells = charts.get("psfHeatmap", [])
@@ -915,10 +936,11 @@ def _psf_heatmap(charts, limit):
                 matrix.at[row["role"], row["competency"]] = int(row["count"])
         denominators = pd.Series(role_sizes).reindex(matrix.index).fillna(0).astype(int)
         shares = matrix.div(denominators.where(denominators.gt(0), 1), axis=0).mul(100)
-        _heatmap(matrix, "PSF-AAI competencies across reference roles", "Counts show ads with automated candidate links.",
-                 [], "psf_role_competency_heatmap", shares=shares, denominators=denominators,
+        summary, rows = _role_heatmap_insight(matrix, shares, denominators)
+        _heatmap(matrix, "PSF-AAI competencies across reference roles", summary,
+                 rows, "psf_role_competency_heatmap", shares=shares, denominators=denominators,
                  share_label="Share of role ads", denominator_label="Advertisements linked to role",
-                  group_label="reference role", transpose=True, render_controls=psf_heatmap_controls)
+                 group_label="reference role", transpose=True, render_controls=psf_heatmap_controls)
     elif cells:
         with st.container(border=True, key="public-psf-heatmap-empty-card"):
             psf_heatmap_controls()

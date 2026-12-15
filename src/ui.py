@@ -630,10 +630,13 @@ def chart(fig, *, key=None, title=None, show_heading=True, downloads=True):
         plots.append(title)
     if any(trace.type == "heatmap" for trace in fig.data):
         columns = max(len(trace.x) for trace in fig.data if trace.type == "heatmap")
-        minimum = max(640, 280 + 72 * columns)
+        # Reserve space for the row labels and color scale before sizing columns.
+        width = 360 + 76 * columns if fig.layout.xaxis.tickangle == 0 else 280 + 72 * columns
+        minimum = max(640, width)
         key = f"matrix_viewport_{digest([title])}"
         with st.container(key=key):
-            st.html(f'<style>.st-key-{key}' + '{--fow-matrix-width:' + str(minimum) + 'px}</style>'
+            st.html(f'<style>.st-key-{key}' + '{--fow-matrix-width:' + str(minimum) + 'px}'
+                    f'@container matrix (width < {minimum}px) {{.st-key-{key} .fow-matrix-scroll-hint {{display:block}}}}</style>'
                     '<p class="fow-matrix-scroll-hint">Scroll horizontally to read all chart columns.</p>')
             st.plotly_chart(fig, width="stretch", theme=None, key=f"{key}_plot_{VERSION}",
                             config=plot_config, alt=title)
