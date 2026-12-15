@@ -294,8 +294,8 @@ def _build_charts(jobs, extracted, chart_views, profile, geography, monthly, dat
     }
 
 
-def analyze_upload(content, filename, mapping, *, hosted=False, progress=None, model=None):
-    """Analyze one uploaded CSV without persisting its contents or results."""
+def read_job_upload(content, filename, *, hosted=False):
+    """Use the same input checks for preview, recent uploads and analysis."""
     maximum = MAX_HOSTED_UPLOAD_BYTES if hosted else MAX_LOCAL_UPLOAD_BYTES
     if not content:
         raise ValueError("Choose a nonempty CSV file.")
@@ -306,6 +306,17 @@ def analyze_upload(content, filename, mapping, *, hosted=False, progress=None, m
     raw = load_data(content, Path(filename).name, encoding="auto")
     if len(raw) > MAX_ROWS:
         raise ValueError("This public analysis is limited to 100,000 rows per upload.")
+    if {"section", "label", "count"}.issubset(raw.columns) and raw["section"].isin(
+            {"psfHeatmap", "familySkillDemand", "timelineByTitle", "roleCompetencyDemand",
+             "psfEvidence", "titleSkillDemand", "referenceEvidence"}).any():
+        raise ValueError("This CSV contains exported chart results. Upload the original CSV with one job ad "
+                         "per row, or choose View results under Recent upload if available.")
+    return raw
+
+
+def analyze_upload(content, filename, mapping, *, hosted=False, progress=None, model=None):
+    """Analyze one uploaded CSV without persisting its contents or results."""
+    raw = read_job_upload(content, filename, hosted=hosted)
 
     header_aliases = {}
     for column in raw.columns:

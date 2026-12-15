@@ -49,6 +49,18 @@ def test_other_classifiers_are_not_wrapped():
     assert public_inference.wrap(sentinel) is sentinel
 
 
+def test_public_chart_export_cannot_be_counted_as_job_ads():
+    from src.public_engine import analyze_upload, read_job_upload
+
+    report = b"section,label,count,job_title,description\nskills,sql,4,,\npsfEvidence,analytics,3,,Analysis"
+    with pytest.raises(ValueError, match="exported chart results"):
+        read_job_upload(report, "renamed.csv", hosted=True)
+    with pytest.raises(ValueError, match="exported chart results"):
+        analyze_upload(report, "jobs-results.csv", {"job_description": "description"}, hosted=True)
+    jobs = b"section,label,count,job_title\nengineering,technology,2,Analyst"
+    assert len(read_job_upload(jobs, "jobs-results.csv", hosted=True)) == 1
+
+
 def test_upload_page_does_not_start_encoders(monkeypatch):
     from unittest.mock import Mock
     from streamlit.testing.v1 import AppTest

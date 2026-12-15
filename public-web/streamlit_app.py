@@ -40,8 +40,7 @@ from src.column_mapping import suggest_column_mapping
 from src.analytics import experience_chart_insight, location_chart_insight
 from src.design import apply_design
 from src.job_profile import selected_timeline
-from src.loaders import load_data
-from src.public_engine import (MAX_HOSTED_UPLOAD_BYTES, ClassifierUnavailable, analyze_upload,
+from src.public_engine import (ClassifierUnavailable, analyze_upload, read_job_upload,
                                automatic_analysis_revision, health, load_semantic_public_model)
 from src.ui import (analysis_workflow, chart, collect_result_plots, display, featured_result_chart, featured_visual_chart, job_market_metrics,
                     alignment_status_insight, chart_download_target, chart_evidence_target, ordered_result_table, result_chart_options, result_count_chart,
@@ -378,12 +377,7 @@ def _read_upload(upload):
 
 
 def _read_content(content, filename):
-    if len(content) > MAX_HOSTED_UPLOAD_BYTES:
-        raise ValueError("This public Streamlit app accepts CSV files up to 4 MB.")
-    frame = load_data(content, Path(filename).name, encoding="auto")
-    if len(frame) > 100_000:
-        raise ValueError("This public analysis is limited to 100,000 rows per upload.")
-    return content, frame
+    return content, read_job_upload(content, filename, hosted=True)
 
 
 def _component_value(state, name):
