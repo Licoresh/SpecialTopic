@@ -329,3 +329,69 @@ def test_research_exports_exclude_external_training_sources(workspace, jobs, tax
     book = load_workbook(BytesIO(export_excel(tables, metadata)))
     assert "test_predictions" not in book.sheetnames
     assert book["labeled_competencies"].max_row == 2
+
+
+def test_public_recent_results_reopen_without_inference(monkeypatch):
+    import base64
+    from pathlib import Path
+    from unittest.mock import Mock
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    from src import public_engine
+    from src.utils import digest
+
+    content = b"job_title,job_description\nAnalyst,SQL and collaboration."
+    mapping = {"job_title": "job_title", "job_description": "job_description"}
+    recent = dict(content=content, mapping=mapping, filename="jobs.csv", file_hash=digest(content),
+                  preview=pd.read_csv(BytesIO(content)))
+    browser = {}
+    def component(*, data, **kwargs):
+        if data["action"] == "restore":
+            return {"recent": browser.copy()}
+        if data["action"] in ("save", "update"):
+            browser.update(data["record"])
+            return {"saved": data["revision"]}
+        return {}
+
+    st.cache_resource.clear()
+    original = st.components.v2.component
+    monkeypatch.setattr(st.components.v2, "component", lambda name, **kwargs:
+                        component if name == "fow_public_recent_upload_cache" else original(name, **kwargs))
+    analyze = Mock(wraps=public_engine.analyze_upload)
+    monkeypatch.setattr(public_engine, "analyze_upload", analyze)
+    path = Path(__file__).resolve().parents[1] / "public-web/streamlit_app.py"
+    app = AppTest.from_file(path)
+    for key, value in recent.items():
+        app.session_state["public_" + key] = value
+    app.session_state["public_recent_upload"] = recent
+    app.session_state["public_stage"] = "processing"
+    app.run(timeout=60)
+    assert not app.error and not app.exception and analyze.call_count == 1
+    assert browser["snapshot"] and base64.b64decode(browser["content"]) == content
+    result = app.session_state["public_result"]
+    app.button(key="public_analyze_another").click().run(timeout=30)
+    for session in (app, AppTest.from_file(path).run(timeout=30)):
+        session.button(key="public_view_recent_results").click().run(timeout=30)
+        assert not session.error and not session.exception
+        assert session.session_state["public_result"]["charts"] == result["charts"]
+        assert session.session_state["public_result"]["analysisInputHash"] == result["analysisInputHash"]
+        assert sum(item.proto.body.count('data-fow-section-tab=') for item in session.get('html')) == 6
+    browser["mapping"] = {"job_title": "job_description"}
+    invalid = AppTest.from_file(path).run(timeout=30)
+    assert not invalid.exception and not any(b.key == "public_view_recent_results" for b in invalid.button)
+    assert analyze.call_count == 1
+    st.cache_resource.clear()
+
+
+def test_reference_role_labels_wrap_even_for_previously_wide_ticks():
+    from src.ui import _prepare_chart
+    from src.visualization import heatmap
+    roles = ["ai engineer", "data scientist", "senior ai engineer", "senior data scientist",
+             "machine learning engineer", "chief ai engineer", "chief data scientist", "senior data engineer"]
+    matrix = pd.DataFrame({"communication": range(8)}, index=roles).rename_axis("reference role")
+    chart = heatmap(matrix, "PSF-AAI competencies across reference roles", transpose=True)
+    chart.update_xaxes(ticktext=roles)
+    shown = _prepare_chart(chart, True)
+    assert list(shown.layout.xaxis.ticktext) == [role.replace(" ", "<br>") for role in roles]
+    assert list(shown.data[0].x) == roles
+    assert shown.layout.xaxis.title.standoff >= 16

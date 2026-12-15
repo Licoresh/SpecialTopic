@@ -92,6 +92,7 @@ async function save(record) {
     filename: record.filename,
     content: record.content,
     mapping: record.mapping,
+    snapshot: record.snapshot,
     expiresAt: Date.now() + MAX_AGE,
   }, id));
 }
@@ -105,6 +106,7 @@ async function update(record) {
     ...current,
     filename: record.filename,
     mapping: record.mapping,
+    snapshot: record.snapshot,
     expiresAt: Date.now() + MAX_AGE,
   }, id));
   return true;
@@ -125,7 +127,10 @@ export default function (component) {
   if (["save", "update"].includes(data.action) && data.revision && lastSavedRevision !== data.revision) {
     lastSavedRevision = data.revision;
     const saveRecord = data.action === "save" ? save(data.record) : update(data.record);
-    saveRecord.then(() => setStateValue("saved", data.revision))
+    saveRecord.then(saved => {
+        if (saved === false) throw new Error("Recent upload is unavailable");
+        setStateValue("saved", data.revision);
+      })
       .catch(() => {
         lastSavedRevision = undefined;
         setStateValue("error", "Browser storage is unavailable.");

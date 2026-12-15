@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
+import secrets
+import zlib
 from html import escape as escape_html
 import json
 import os
@@ -211,6 +214,8 @@ def _style():
     /* Sections are switched in the browser (see result_sections.js). Inactive ones stay laid out at
        full width, so charts draw correctly and revealing a section needs no new layout pass. */
     .st-key-public-results-tabs{position:relative;gap:0}
+    /* Preload at full width first, then skip work inside the five inactive panels. */
+    .st-key-public-results-tabs[data-fow-ready="true"] [data-fow-hidden="true"]{content-visibility:hidden}
     .st-key-public-results-tabs:not([data-fow-init]) [class*="st-key-public-section-"]:not(.st-key-public-section-0),
     .st-key-public-results-tabs [data-fow-hidden="true"]{position:absolute;inset:0 0 auto;height:0;overflow:hidden;visibility:hidden}
     .stApp [data-stale="true"]{opacity:1!important;filter:none!important;transition:none!important}
@@ -402,6 +407,47 @@ def _upload_revision(recent):
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
+@st.cache_resource(show_spinner=False)
+def _snapshot_key():
+    # Only accept results produced by this server, never arbitrary browser-supplied chart data.
+    return secrets.token_bytes(32)
+
+
+def _snapshot_signature(recent, payload):
+    return hmac.digest(_snapshot_key(), (_upload_revision(recent) + payload).encode("ascii"), "sha256").hex()
+
+
+def _save_snapshot(recent, result):
+    if not recent or result["datasetHash"] != recent["file_hash"]:
+        return
+    # Only the dashboard fields are needed to redraw the six sections and export their data.
+    fields = ("analysisRevision", "filename", "datasetHash", "analysisInputHash", "model",
+              "summary", "charts", "reference")
+    raw = json.dumps({key: result[key] for key in fields}, separators=(",", ":")).encode()
+    payload = base64.b64encode(zlib.compress(raw, level=3)).decode("ascii")
+    recent["snapshot"] = {"payload": payload, "signature": _snapshot_signature(recent, payload)}
+    recent["result"] = result
+
+
+def _read_snapshot(recent, snapshot):
+    if not isinstance(snapshot, dict):
+        return None
+    try:
+        payload = snapshot["payload"]
+        if not hmac.compare_digest(snapshot["signature"], _snapshot_signature(recent, payload)):
+            return None
+        result = json.loads(zlib.decompress(base64.b64decode(payload, validate=True)))
+        if result["analysisRevision"] == automatic_analysis_revision(_analysis_model()):
+            return result
+    except (KeyError, TypeError, ValueError, zlib.error, ClassifierUnavailable):
+        pass
+    return None
+
+
+def _storage_revision(recent):
+    return _upload_revision(recent) + recent.get("snapshot", {}).get("signature", "")
+
+
 def _mount_upload_cache(action, *, key, record=None, revision=None):
     return _recent_upload_component()(
         data={"action": action, "record": record, "revision": revision}, key=key,
@@ -427,8 +473,13 @@ def _restore_recent_upload():
                   "preview": preview, "mapping": mapping}
     except (KeyError, TypeError, ValueError, OSError):
         return
+    result = _read_snapshot(recent, record.get("snapshot"))
+    if result:
+        recent.update(result=result, snapshot=record["snapshot"])
+    elif record.get("snapshot"):
+        st.info("The saved results could not be verified. Review the recent upload to run a fresh analysis.")
     st.session_state["public_recent_upload"] = recent
-    st.session_state["_public_recent_saved_revision"] = _upload_revision(recent)
+    st.session_state["_public_recent_saved_revision"] = _storage_revision(recent)
     st.session_state["_public_recent_saved_file_hash"] = file_hash
 
 
@@ -438,17 +489,19 @@ def _persist_recent_upload():
     if not recent:
         _mount_upload_cache("idle", key="public_recent_save")
         return
-    revision = _upload_revision(recent)
+    revision = _storage_revision(recent)
     if st.session_state.get("_public_recent_saved_revision") == revision:
         _mount_upload_cache("idle", key="public_recent_save")
         return
     same_file = st.session_state.get("_public_recent_saved_file_hash") == recent["file_hash"]
     record = {"fileHash": recent["file_hash"], "filename": recent["filename"],
-              "mapping": recent.get("mapping", {})}
+              "mapping": recent.get("mapping", {}), "snapshot": recent.get("snapshot")}
     action = "update" if same_file else "save"
     if not same_file:
         record["content"] = base64.b64encode(recent["content"]).decode("ascii")
     state = _mount_upload_cache(action, key="public_recent_save", record=record, revision=revision)
+    if _component_value(state, "error"):
+        st.caption("Browser storage is unavailable. Keep this page open to retain your results.")
     if _component_value(state, "saved") == revision:
         st.session_state["_public_recent_saved_revision"] = revision
         st.session_state["_public_recent_saved_file_hash"] = recent["file_hash"]
@@ -1104,6 +1157,7 @@ def _process_pending_upload(loading_slot):
         public_inference.prepare_runtime()
         result = analyze_upload(content, file_name, mapping, hosted=True, progress=update, model=_analysis_model())
         update(.95, "Drawing the charts in all six sections…", force=True)
+        _save_snapshot(st.session_state.get("public_recent_upload"), result)
         _results_screen(result)
     except Exception as exc:
         st.session_state["public_error"] = str(exc)
@@ -1155,7 +1209,10 @@ def _review_mapping(preview):
             st.session_state["public_mapping"] = mapping
             recent = st.session_state.get("public_recent_upload")
             if recent and recent.get("file_hash") == file_hash:
-                recent["mapping"] = dict(mapping)
+                if recent.get("mapping") != mapping:
+                    recent.pop("snapshot", None)
+                    recent.pop("result", None)
+                    recent["mapping"] = dict(mapping)
             if duplicate_columns:
                 st.warning("A CSV column is mapped more than once. Choose each source column once to keep its evidence traceable.")
             with st.expander("Preview sample rows"):
@@ -1187,7 +1244,7 @@ def _review_mapping(preview):
                 st.caption(f"Classifier · {model.name}")
             if not classifier_ready:
                 st.warning("The public classifier is unavailable. You can review the columns, but analysis cannot start until it is available.")
-    st.markdown('<p class="public-privacy">Your latest CSV stays available until this browser session ends.</p>', unsafe_allow_html=True)
+    st.markdown('<p class="public-privacy">Your latest CSV and completed results are available in this tab.</p>', unsafe_allow_html=True)
     _, back, analyze = st.columns([5, 1, 1.45], gap="small")
     with back:
         if st.button("Back", icon=":material/arrow_back:", key="public_back_to_upload", width="stretch"):
@@ -1299,8 +1356,11 @@ def main():
                             size_mb = len(recent["content"]) / (1024 * 1024)
                             st.caption(f'{len(recent["preview"]):,} rows · {size_mb:.1f} MB · Available while this browser session is open.')
                         with action:
-                            action_label = "Review recent upload" if recent.get("file_hash") == st.session_state.get("public_file_hash") else "Use recent upload"
-                            if st.button(action_label, icon=":material/replay:", key="public_use_recent_upload", width="stretch"):
+                            view = bool(recent.get("result")) and st.button(
+                                "View results", type="primary", icon=":material/analytics:",
+                                key="public_view_recent_results", width="stretch")
+                            if view or st.button("Review upload", icon=":material/edit:",
+                                                 key="public_use_recent_upload", width="stretch"):
                                 st.session_state["public_upload_key"] = st.session_state.get("public_upload_key", 0) + 1
                                 st.session_state["public_file_hash"] = recent["file_hash"]
                                 st.session_state["public_filename"] = recent["filename"]
@@ -1308,14 +1368,17 @@ def main():
                                 st.session_state["public_preview"] = recent["preview"]
                                 st.session_state["public_mapping"] = dict(recent.get("mapping", {}))
                                 st.session_state["public_using_recent_upload"] = True
-                                st.session_state["public_stage"] = "review"
+                                st.session_state.pop("public_error", None)
+                                if view:
+                                    st.session_state["public_result"] = recent["result"]
+                                st.session_state["public_stage"] = "results" if view else "review"
                                 st.rerun()
             with right, st.container(key="public-workflow-card"):
-                st.html('<h2 class="public-workflow-title">What happens after uploading?</h2><ol class="public-process-rail" aria-label="Analysis process"><li><span class="public-step-number">01</span><span><strong>Check dataset structure</strong><small>Review detected fields and sample rows.</small></span></li><li><span class="public-step-number">02</span><span><strong>Prepare and analyze</strong><small>Clean records and apply the public classifier.</small></span></li><li><span class="public-step-number">03</span><span><strong>Explore the findings</strong><small>Review trends and PSF-AAI evidence.</small></span></li></ol><p class="public-workflow-note">Your latest CSV stays available in this browser session.</p>')
+                st.html('<h2 class="public-workflow-title">What happens after uploading?</h2><ol class="public-process-rail" aria-label="Analysis process"><li><span class="public-step-number">01</span><span><strong>Check dataset structure</strong><small>Review detected fields and sample rows.</small></span></li><li><span class="public-step-number">02</span><span><strong>Prepare and analyze</strong><small>Clean records and apply the public classifier.</small></span></li><li><span class="public-step-number">03</span><span><strong>Explore the findings</strong><small>Review trends and PSF-AAI evidence.</small></span></li></ol><p class="public-workflow-note">Reopen completed results from Recent upload in this tab.</p>')
         with st.container(key="public-upload-footer"):
             privacy, action = st.columns([3, 1], vertical_alignment="center")
             with privacy:
-                st.caption("Your latest CSV stays available until this browser session ends.")
+                st.caption("Your latest CSV and completed results are available in this tab.")
             with action:
                 can_continue = bool(st.session_state.get("public_file_hash")) and content is not None and preview is not None
                 if st.button("Preview next step", type="primary", icon=":material/arrow_forward:",

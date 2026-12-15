@@ -28,7 +28,11 @@
   document.body.appendChild(tooltip);
   const bindings = new Map();
   let active, content = "", width = 0, height = 0;
-  const hide = () => { active = undefined; tooltip.hidden = true; };
+  const hide = () => {
+    if (!active && tooltip.hidden) return;
+    active = undefined;
+    tooltip.hidden = true;
+  };
   const position = event => {
     const x = Math.max(12, Math.min(event.clientX + 14, window.innerWidth - width - 12));
     const y = Math.max(12, event.clientY + 14 + height <= window.innerHeight - 12

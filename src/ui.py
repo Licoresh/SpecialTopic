@@ -578,7 +578,18 @@ def _prepare_chart(fig, result_page):
             rows = max(len(trace.y) for trace in fig.data if trace.type == "heatmap")
             ticktext = fig.layout.yaxis.ticktext or ()
             line_count = max((str(label).count("<br>") + 1 for label in ticktext), default=1)
-            fig.update_layout(height=max(300, 135 + max(28, 14 * line_count + 8) * rows), margin=dict(l=25, r=75, t=12, b=105))
+            bottom = 105
+            if fig.layout.xaxis.title.text == "Reference role":
+                # Break at word boundaries even when an older cached figure has wider ticks.
+                roles = list(fig.data[0].x)
+                labels = ["<br>".join(escape(part) for word in str(role).split()
+                                      for part in wrap(word, 10)) for role in roles]
+                lines = max((label.count("<br>") + 1 for label in labels), default=1)
+                bottom = max(bottom, 52 + 16 * lines)
+                fig.update_xaxes(tickmode="array", tickvals=roles, ticktext=labels, tickangle=0,
+                                 tickfont_size=11, title_standoff=16, automargin=True)
+            fig.update_layout(height=max(300, 30 + bottom + max(28, 14 * line_count + 8) * rows),
+                              margin=dict(l=25, r=75, t=12, b=bottom))
     # Keep the toolbar outside the data area without shrinking the plotted rows.
     timeline = isinstance(fig.layout.meta, dict) and fig.layout.meta.get("fow_title_timeline")
     header_space = 120 if timeline else 100 if fig.layout.title.text else 56
