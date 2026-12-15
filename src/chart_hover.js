@@ -46,6 +46,50 @@
     return (lines.length ? lines.map(line => line.textContent) : [text.textContent])
       .map(line => line.trim()).filter(Boolean);
   };
+  // Selections stay in the public dashboard and never change the source data.
+  const selections = new Map();
+  function clearSelection(plot) {
+    const selected = selections.get(plot);
+    if (!selected) return;
+    selected.mark?.classList.remove("fow-picked");
+    selected.outline?.remove();
+    delete plot.dataset.fowHighlight;
+    selections.delete(plot);
+  }
+  function highlight(plot, point) {
+    if (!point) return;
+    const type = point.fullData.type;
+    const key = [type, point.curveNumber, point.pointNumber].join(":");
+    const toggle = selections.get(plot)?.key === key;
+    clearSelection(plot);
+    if (toggle) return;
+    if (type === "heatmap") {
+      // Plotly renders the cells as one image. Use the axes to outline the clicked cell.
+      const layer = plot.querySelector(".heatmaplayer");
+      if (!layer || !Array.isArray(point.pointNumber)) return;
+      const [row, col] = point.pointNumber;
+      const outline = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      for (const [axis, index, pos, size] of [[point.xaxis, col, "x", "width"], [point.yaxis, row, "y", "height"]]) {
+        const a = axis.l2p(index - .5), b = axis.l2p(index + .5);
+        outline.setAttribute(pos, Math.min(a, b) + 1.5);
+        outline.setAttribute(size, Math.max(1, Math.abs(b - a) - 3));
+      }
+      outline.setAttribute("class", "fow-cell-outline");
+      layer.appendChild(outline);
+      selections.set(plot, {key, outline});
+    } else if (type === "bar" || type === "scatter") {
+      // Plotly stores the trace on the first datum, not on every individual mark.
+      const selector = type === "bar" ? ".barlayer .trace" : ".scatterlayer .trace";
+      const trace = [...plot.querySelectorAll(selector)].find(node =>
+        node.__data__?.[0]?.trace?.index === point.curveNumber);
+      const mark = trace && [...trace.querySelectorAll(".point")].find(node =>
+        node.__data__?.i === point.pointNumber);
+      if (!mark) return;
+      mark.classList.add("fow-picked");
+      selections.set(plot, {key, mark});
+    } else return;
+    plot.dataset.fowHighlight = type;
+  }
   function bind(plot) {
     const previous = bindings.get(plot);
     if (previous && previous.on === plot.on) return;
@@ -85,14 +129,23 @@
       plot.dataset.fowHtmlHover = "true";
       position(event);
     };
+    const pick = event => highlight(plot, event.points?.[0]);
+    const reset = () => clearSelection(plot);
+    if (plot.closest?.(".st-key-public-results-tabs")) {
+      plot.on("plotly_click", pick);
+      plot.on("plotly_afterplot", reset);
+    }
     plot.on("plotly_hover", hover);
     plot.on("plotly_unhover", leave);
     plot.addEventListener("pointermove", move, {passive: true});
     plot.addEventListener("mouseleave", leave);
     // Plotly.purge deletes its public event methods before the DOM is removed.
-    bindings.set(plot, {hover, leave, move, on: plot.on, removeListener: plot.removeListener.bind(plot)});
+    bindings.set(plot, {pick, reset, hover, leave, move, on: plot.on, removeListener: plot.removeListener.bind(plot)});
   }
   function unbind(plot, handlers) {
+    clearSelection(plot);
+    handlers.removeListener("plotly_click", handlers.pick);
+    handlers.removeListener("plotly_afterplot", handlers.reset);
     handlers.removeListener("plotly_hover", handlers.hover);
     handlers.removeListener("plotly_unhover", handlers.leave);
     plot.removeEventListener("pointermove", handlers.move);
@@ -122,7 +175,11 @@
     if (removed) for (const [plot, handlers] of bindings) if (!plot.isConnected) unbind(plot, handlers);
   });
   observer.observe(document.body, {childList: true, subtree: true});
-  const escape = event => { if (event.key === "Escape") hide(); };
+  const escape = event => {
+    if (event.key !== "Escape") return;
+    hide();
+    for (const plot of selections.keys()) clearSelection(plot);
+  };
   window.addEventListener("scroll", hide, {capture: true, passive: true});
   window.addEventListener("resize", hide);
   document.addEventListener("keydown", escape);

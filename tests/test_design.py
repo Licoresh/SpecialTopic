@@ -658,6 +658,7 @@ class Plot extends Element {
   }
 }
 const first = new Plot(['SQL', 'Job advertisements: 3', 'Share of selected ads: 75.0%']);
+first.closest = selector => selector === '.st-key-public-results-tabs' ? {} : null;
 const second = new Plot(['Python', 'Job advertisements: 1', 'Share of selected ads: 25.0%']);
 const body = new Element();
 const win = new Element();
@@ -693,6 +694,22 @@ assert(legacy.every(node => node.removed));
 assert.equal(body.children.length, 1);
 assert.equal(observers.length, 1);
 const tooltip = body.children[0];
+const marks = [0, 1].map(i => ({__data__: {i}, classList: new Set()}));
+for (const mark of marks) mark.classList.remove = mark.classList.delete.bind(mark.classList);
+const trace = {__data__: [{trace: {index: 0}}], querySelectorAll: () => marks};
+const originalQuery = first.querySelectorAll.bind(first);
+first.querySelectorAll = selector => selector === '.barlayer .trace' ? [trace] : originalQuery(selector);
+const pick = pointNumber => first.emit('plotly_click', {points: [{pointNumber, curveNumber: 0, fullData: {type: 'bar'}}]});
+pick(1);
+assert(marks[1].classList.has('fow-picked'));
+pick(0);
+assert(!marks[1].classList.has('fow-picked') && marks[0].classList.has('fow-picked'));
+pick(0);
+assert.equal(first.dataset.fowHighlight, undefined);
+pick(1);
+doc.events.get('keydown')({key: 'Escape'});
+assert(!marks[1].classList.has('fow-picked'));
+assert(!second.listeners.has('plotly_click'));
 const shown = () => tooltip.children.map(row => row.textContent);
 assert.equal(tooltip.attributes.role, 'tooltip');
 assert(tooltip.hidden);

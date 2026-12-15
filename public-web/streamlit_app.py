@@ -214,6 +214,11 @@ def _style():
     /* Sections are switched in the browser (see result_sections.js). Inactive ones stay laid out at
        full width, so charts draw correctly and revealing a section needs no new layout pass. */
     .st-key-public-results-tabs{position:relative;gap:0}
+    [data-fow-highlight="bar"] .barlayer .point:not(.fow-picked) path,
+    [data-fow-highlight="scatter"] .scatterlayer .point:not(.fow-picked){opacity:.32!important}
+    [data-fow-highlight="bar"] .barlayer .fow-picked path,
+    [data-fow-highlight="scatter"] .scatterlayer .fow-picked{fill:#86142d!important;stroke:#481225!important;stroke-width:2px!important}
+    .fow-cell-outline{pointer-events:none;fill:none;stroke:#24303d;stroke-width:3px;filter:drop-shadow(0 0 1px white)}
     /* Preload at full width first, then skip work inside the five inactive panels. */
     .st-key-public-results-tabs[data-fow-ready="true"] [data-fow-hidden="true"]{content-visibility:hidden}
     .st-key-public-results-tabs:not([data-fow-init]) [class*="st-key-public-section-"]:not(.st-key-public-section-0),
@@ -1096,6 +1101,7 @@ def _results(result):
             st.download_button("Export results", report_csv,
                                f"{Path(file_name).stem}-results.csv", "text/csv", key="public_results_csv",
                                type="primary", icon=":material/download:", on_click="ignore")
+    st.caption("Click a bar, point or heatmap cell to highlight it. Click it again or press Esc to clear.")
     sections = (("Skills", "work", _skills), ("Roles and locations", "location_on", _roles),
                 ("Qualifications", "school", _qualifications), ("PSF-AAI demand", "layers", _psf),
                 ("Alignment evidence", "fact_check", _alignment), ("Unmapped / emerging", "monitoring", _unmapped))
